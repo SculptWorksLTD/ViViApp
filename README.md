@@ -1,8 +1,10 @@
 # ViViApp
 
-**ViVi – Oltre il Benessere** · mixer per lezioni di yoga in cuffia (Android)
+**ViVi – Oltre il Benessere** · l'app unica dello studio: agenda, clienti, cassa, fatture, statistiche e mixer delle lezioni in cuffia.
 
-La voce dell'insegnante (headset Bluetooth) e la musica vengono mixate sul tablet e mandate, dal cavo USB-C, al trasmettitore delle cuffie delle clienti.
+Sul tablet Android c'è anche la sezione **Musica**: la voce dell'insegnante (headset Bluetooth) e la musica vengono mixate e mandate, dal cavo USB-C, al trasmettitore delle cuffie delle clienti.
+
+Mac, Windows e iPad: scarica da https://vivi.nerosdmf.workers.dev/download/
 
 ## Scarica
 
@@ -14,5 +16,5 @@ Apri questa pagina dal tablet, tocca il link e apri il file scaricato (se Androi
 
 ---
 
-© 2026 Enrico Migliorati – SculptWorksLTD. **Tutti i diritti riservati / All rights reserved.**
+© 2026 Enrico Migliorati IU1MVI – SculptWorksLTD. **Tutti i diritti riservati / All rights reserved.**
 Il codice sorgente non è pubblico. È vietato copiare, modificare, decompilare o ridistribuire l'app (vedi [LICENSE](LICENSE)).
