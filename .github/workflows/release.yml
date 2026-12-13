@@ -41,7 +41,7 @@ jobs:
       - name: Prepara l'app
         working-directory: src/app
         run: |
-          flutter create --org it.migliorati --project-name viviapp --platforms android .
+          flutter create --org it.migliorati --project-name viviapp --platforms android,ios,macos,windows .
           python3 tool/inject_mixer.py
           python3 tool/patch_platforms.py
           flutter pub get
