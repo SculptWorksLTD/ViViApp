@@ -1,8 +1,8 @@
 name: Compila e pubblica
 
-# I sorgenti sono nella repo privata SculptWorksLTD/ViViAppSource: vengono letti solo
-# dentro la macchina di compilazione (segreto SOURCE_TOKEN) e qui si pubblica solo l'APK.
-# Dalla 2.x ViViApp è l'app unica: gestione dello studio + mixer delle lezioni in cuffia.
+# I sorgenti sono nella repo privata SculptWorksLTD/ViViAppSource: vengono letti solo dentro le macchine
+# di compilazione (segreto SOURCE_TOKEN). Qui si pubblicano solo gli installer, con nomi fissi:
+# ViViApp.apk (Android), ViViApp.pkg (Mac), ViViApp-Setup.exe (Windows). Si tiene solo l'ultima release.
 
 on:
   push:
@@ -17,28 +17,46 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  GH_TOKEN: ${{ github.token }}
+
 jobs:
-  build:
+  prepara:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "tag=v$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Release in preparazione
+        env:
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          D="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download"
+          printf '%s\n' "## Scarica ViViApp" "" \
+            "- **[⬇ Android (tablet e telefono)](${D}/ViViApp.apk)**" \
+            "- **[⬇ Mac](${D}/ViViApp.pkg)**" \
+            "- **[⬇ Windows](${D}/ViViApp-Setup.exe)**" "" \
+            "L'app si aggiorna da sola. Gestione completa dello studio; sul tablet Android anche il mixer delle lezioni in cuffia (sezione Musica)." "" \
+            "© Enrico Migliorati IU1MVI – SculptWorksLTD. Tutti i diritti riservati." > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "ViViApp $TAG" --notes-file notes.md
+
+  android:
+    needs: prepara
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: pub
-      - name: Sorgenti (repo privata)
-        uses: actions/checkout@v4
         with:
           repository: SculptWorksLTD/ViViAppSource
           token: ${{ secrets.SOURCE_TOKEN }}
           path: src
       - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
+        with: { distribution: temurin, java-version: 17 }
       - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-      - name: Prepara l'app
+        with: { channel: stable, cache: true }
+      - name: Prepara
         working-directory: src/app
         run: |
           flutter create --org it.migliorati --project-name viviapp --platforms android,ios,macos,windows .
@@ -46,28 +64,90 @@ jobs:
           python3 tool/patch_platforms.py
           flutter pub get
           dart run flutter_launcher_icons
-      - name: Compila (APK firmato con la chiave del ViViApp storico)
+      - name: Compila (firma del ViViApp storico)
         working-directory: src/app
         run: |
           export SIGNING_STORE_FILE="$GITHUB_WORKSPACE/src/signing/viviapp.jks"
           export SIGNING_PASSWORD="$(cat ../signing/password.txt)"
           export VERSION_CODE=$(( ${{ github.run_number }} + 3000 ))
           flutter build apk --release
-          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: //; s/+.*//')
-          echo "TAG=v$V" >> "$GITHUB_ENV"
           cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/ViViApp.apk"
-      - name: Pubblica la release (tiene solo l'ultima)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - run: gh release upload "${{ needs.prepara.outputs.tag }}" ViViApp.apk --repo "$GITHUB_REPOSITORY" --clobber
+
+  macos:
+    needs: prepara
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: SculptWorksLTD/ViViAppSource
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: src
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Compila
+        working-directory: src/app
         run: |
-          D="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-          printf '%s\n' "## Scarica" "" "**[⬇ Scarica ViViApp per Android](${D}/ViViApp.apk)**" "" \
-            "Apri questa pagina dal tablet, tocca il link e apri il file scaricato. Se Android lo chiede, consenti l'installazione da questa origine. L'app si aggiorna da sola." "" \
-            "ViViApp ora contiene tutto: agenda, clienti, cassa e il mixer delle lezioni in cuffia (sezione Musica)." "" \
-            "© Enrico Migliorati IU1MVI – SculptWorksLTD. Tutti i diritti riservati." > notes.md
-          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$TAG" ViViApp.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "ViViApp $TAG" --notes-file notes.md --latest
+          flutter create --org it.migliorati --project-name viviapp --platforms android,ios,macos,windows .
+          python3 tool/patch_platforms.py
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build macos --release
+      - name: Installer .pkg
+        working-directory: src/app
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: //; s/+.*//')
+          APP="build/macos/Build/Products/Release/ViViApp.app"
+          codesign --force --deep --sign - "$APP"
+          pkgbuild --component "$APP" --install-location /Applications --identifier it.migliorati.viviapp --version "$V" /tmp/ViViApp-component.pkg
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<installer-gui-script minSpecVersion="2">\n<title>ViViApp %s</title>\n<options customize="never" require-scripts="false" hostArchitectures="arm64,x86_64"/>\n<domains enable_localSystem="true"/>\n<choices-outline><line choice="default"/></choices-outline>\n<choice id="default" visible="false"><pkg-ref id="it.migliorati.viviapp"/></choice>\n<pkg-ref id="it.migliorati.viviapp" version="%s">ViViApp-component.pkg</pkg-ref>\n</installer-gui-script>\n' "$V" "$V" > /tmp/dist.xml
+          productbuild --distribution /tmp/dist.xml --package-path /tmp "$GITHUB_WORKSPACE/ViViApp.pkg"
+      - run: gh release upload "${{ needs.prepara.outputs.tag }}" ViViApp.pkg --repo "$GITHUB_REPOSITORY" --clobber
+
+  windows:
+    needs: prepara
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: SculptWorksLTD/ViViAppSource
+          token: ${{ secrets.SOURCE_TOKEN }}
+          path: src
+      - name: Strumento unzip
+        run: choco install unzip -y --no-progress
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Compila
+        working-directory: src/app
+        shell: bash
+        run: |
+          flutter create --org it.migliorati --project-name viviapp --platforms android,ios,macos,windows .
+          python tool/patch_platforms.py
+          flutter pub get
+          dart run flutter_launcher_icons
+          flutter build windows --release
+      - name: Installer
+        working-directory: src/app
+        shell: bash
+        run: |
+          V=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: //; s/+.*//')
+          export VIVI_VERSION=$V
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress; fi
+          "$ISCC" tool/vivi.iss
+          cp build/installer/ViViApp-Setup-$V.exe "$GITHUB_WORKSPACE/ViViApp-Setup.exe"
+      - shell: bash
+        run: gh release upload "${{ needs.prepara.outputs.tag }}" ViViApp-Setup.exe --repo "$GITHUB_REPOSITORY" --clobber
+
+  pubblica:
+    needs: [prepara, android, macos, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pubblica e tieni solo l'ultima
+        env:
+          TAG: ${{ needs.prepara.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           for t in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate -q '.[].tag_name'); do
             [ "$t" = "$TAG" ] && continue
             gh release delete "$t" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
